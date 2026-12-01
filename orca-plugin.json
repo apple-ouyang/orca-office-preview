@@ -1,0 +1,44 @@
+{
+  "$schema": "https://raw.githubusercontent.com/stablyai/orca/main/docs/schemas/plugins/orca-plugin.v2.schema.json",
+  "manifestVersion": 2,
+  "execution": "sandboxed-ui",
+  "id": "office-preview",
+  "name": "Office Preview",
+  "version": "1.0.0",
+  "description": "Preview Word (.docx, .docm), Excel (.xlsx, .xlsm), and PowerPoint (.pptx, .pptm) files offline inside Orca editor tabs.",
+  "author": {
+    "name": "apple-ouyang",
+    "url": "https://github.com/apple-ouyang"
+  },
+  "repository": "https://github.com/apple-ouyang/orca-office-preview",
+  "homepage": "https://github.com/apple-ouyang/orca-office-preview",
+  "license": "MIT",
+  "icon": "assets/icon.png",
+  "cover": {
+    "path": "assets/cover.png",
+    "alt": "Offline Office Preview custom editor in Orca rendering Word documents, Excel sheets, and PowerPoint slides"
+  },
+  "engines": {
+    "orca": ">=1.4.248"
+  },
+  "contributes": {
+    "customEditors": [
+      {
+        "id": "office-preview",
+        "title": "Office Preview",
+        "extensions": [
+          ".docx",
+          ".docm",
+          ".xlsx",
+          ".xlsm",
+          ".pptx",
+          ".pptm"
+        ],
+        "entry": "editor/index.html",
+        "priority": "default",
+        "contentKind": "bytes",
+        "frame": "isolated"
+      }
+    ]
+  }
+}
