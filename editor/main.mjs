@@ -14,18 +14,23 @@ const shadowRoot = shadowHostEl.attachShadow({ mode: "open" });
 let lastVersion = -1;
 let renderSeq = 0;
 
-function isZhLocale() {
+function localeLanguage() {
   const loc = String(window.orca?.locale || navigator.language || "").toLowerCase();
-  return loc.startsWith("zh");
+  if (loc.startsWith("zh")) return "zh";
+  if (loc.startsWith("ko")) return "ko";
+  return "en";
 }
 
-function copy(en, zh) {
-  return isZhLocale() ? zh : en;
+function copy(en, zh, ko) {
+  const lang = localeLanguage();
+  if (lang === "zh") return zh;
+  if (lang === "ko") return ko;
+  return en;
 }
 
 function applyToolbarLocale() {
   if (readonlyEl) {
-    readonlyEl.textContent = copy("Read-only preview", "只读预览");
+    readonlyEl.textContent = copy("Read-only preview", "只读预览", "읽기 전용 미리보기");
   }
 }
 
@@ -81,7 +86,14 @@ async function handleDocument(doc) {
 
   if (!content || content.kind !== "bytes" || !(content.bytes instanceof ArrayBuffer)) {
     updateMeta(doc.fileType, 0);
-    setStatus("error", copy("Orca did not provide binary content for this file.", "Orca 未提供该文件的二进制内容。"));
+    setStatus(
+      "error",
+      copy(
+        "Orca did not provide binary content for this file.",
+        "Orca 未提供该文件的二进制内容。",
+        "Orca가 이 파일의 바이너리 내용을 전달하지 않았습니다.",
+      ),
+    );
     return;
   }
 
@@ -93,6 +105,7 @@ async function handleDocument(doc) {
       copy(
         `Unsupported Office format (${doc.fileType || "unknown"}). Supported: .docx, .docm, .xlsx, .xlsm, .pptx, .pptm.`,
         `不支持的 Office 格式（${doc.fileType || "未知"}）。支持：.docx、.docm、.xlsx、.xlsm、.pptx、.pptm。`,
+        `지원하지 않는 Office 형식입니다(${doc.fileType || "알 수 없음"}). 지원 형식: .docx, .docm, .xlsx, .xlsm, .pptx, .pptm.`,
       ),
     );
     return;
@@ -100,7 +113,7 @@ async function handleDocument(doc) {
 
   const loadingTimer = setTimeout(() => {
     if (seq === renderSeq && statusEl.dataset.state !== "ready") {
-      setStatus("loading", copy("Rendering preview…", "正在渲染预览…"));
+      setStatus("loading", copy("Rendering preview…", "正在渲染预览…", "미리보기를 만드는 중…"));
     }
   }, 150);
 
@@ -118,7 +131,7 @@ async function handleDocument(doc) {
     clearTimeout(loadingTimer);
     if (seq !== renderSeq) return;
     const message = error instanceof Error ? error.message : String(error);
-    setStatus("error", message || copy("Unable to preview this Office document.", "无法预览此 Office 文档。"));
+    setStatus("error", message || copy("Unable to preview this Office document.", "无法预览此 Office 文档。", "이 Office 문서를 미리 볼 수 없습니다."));
   }
 }
 
@@ -126,11 +139,18 @@ async function start() {
   applyToolbarLocale();
   const api = window.orca;
   if (!api || !api.document) {
-    setStatus("error", copy("Orca custom editor API is unavailable in this frame.", "当前窗口未提供 Orca 自定义编辑器 API。"));
+    setStatus(
+      "error",
+      copy(
+        "Orca custom editor API is unavailable in this frame.",
+        "当前窗口未提供 Orca 自定义编辑器 API。",
+        "이 프레임에서는 Orca 커스텀 에디터 API를 쓸 수 없습니다.",
+      ),
+    );
     return;
   }
 
-  setStatus("loading", copy("Loading document…", "正在加载文档…"));
+  setStatus("loading", copy("Loading document…", "正在加载文档…", "문서를 불러오는 중…"));
   await rendererBundleReady;
   api.document.onDidChange((doc) => {
     void handleDocument(doc);
@@ -139,7 +159,7 @@ async function start() {
     (doc) => handleDocument(doc),
     (error) => {
       const message = error instanceof Error ? error.message : String(error);
-      setStatus("error", message || copy("Failed to load document from Orca.", "从 Orca 加载文档失败。"));
+      setStatus("error", message || copy("Failed to load document from Orca.", "从 Orca 加载文档失败。", "Orca에서 문서를 불러오지 못했습니다."));
     },
   );
 }
