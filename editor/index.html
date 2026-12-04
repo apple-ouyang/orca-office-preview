@@ -12,6 +12,8 @@
         --op-border: var(--border, rgba(128, 128, 136, 0.24));
         --op-danger: var(--destructive, #c62828);
         --op-bar-bg: var(--card, rgba(128, 128, 136, 0.08));
+        --op-canvas-bg: #f2f2f4;
+        --op-slide-shadow: 0 2px 8px rgba(0, 0, 0, 0.14);
       }
       html.dark {
         --op-bg: var(--background, #18181b);
@@ -20,6 +22,8 @@
         --op-border: var(--border, rgba(255, 255, 255, 0.12));
         --op-danger: var(--destructive, #f87171);
         --op-bar-bg: var(--card, rgba(255, 255, 255, 0.05));
+        --op-canvas-bg: #1c1c20;
+        --op-slide-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
       }
       * {
         box-sizing: border-box;
@@ -92,7 +96,7 @@
         flex: 1 1 auto;
         min-height: 0;
         overflow: auto;
-        background: #f2f2f4;
+        background: var(--op-canvas-bg);
       }
       #preview-host {
         display: block;

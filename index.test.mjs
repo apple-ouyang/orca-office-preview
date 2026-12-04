@@ -7,8 +7,11 @@ import { fileURLToPath } from "node:url";
 import { JSZip } from "./editor/office.esm.mjs";
 import { columnIndex, xlsxBodyHtml } from "./editor/xlsx-html.mjs";
 import {
+  PPTX_CSS,
+  computeSlideScale,
   dropMissingContentTypeOverrides,
   normalizeFileType,
+  preparePptxSlides,
   renderOfficeDocument,
 } from "./editor/office-html.mjs";
 
@@ -262,4 +265,123 @@ test("renderOfficeDocument handles corrupted, empty, and unsupported inputs clea
     () => renderOfficeDocument({ fileType: "xlsx", bytes: badXmlBytes }),
     /Malformed XML: xl\/workbook\.xml/,
   );
+});
+
+test("computeSlideScale shrinks slides for narrow panes without upscaling wide panes", () => {
+  assert.equal(computeSlideScale(960, 708), 708 / 960);
+  assert.equal(computeSlideScale(960, 960), 1);
+  assert.equal(computeSlideScale(960, 1440), 1);
+  assert.equal(computeSlideScale(0, 700), 1);
+  assert.equal(computeSlideScale(960, 0), 1);
+});
+
+test("preparePptxSlides unwraps fixed scrollbox and wraps every slide with stage and caption", () => {
+  function makeNode(tagName, ownerDocument) {
+    const styleMap = new Map();
+    const style = new Proxy(
+      {
+        removeProperty(prop) {
+          styleMap.delete(prop);
+        },
+        getPropertyValue(prop) {
+          return styleMap.get(prop) ?? "";
+        },
+      },
+      {
+        get(target, prop) {
+          if (prop in target) return target[prop];
+          return styleMap.get(String(prop)) ?? "";
+        },
+        set(_target, prop, value) {
+          styleMap.set(String(prop), String(value));
+          return true;
+        },
+      },
+    );
+    const node = {
+      tagName: tagName.toUpperCase(),
+      className: "",
+      dataset: {},
+      textContent: "",
+      style,
+      parentNode: null,
+      children: [],
+      ownerDocument,
+      appendChild(child) {
+        if (child.parentNode) {
+          const i = child.parentNode.children.indexOf(child);
+          if (i >= 0) child.parentNode.children.splice(i, 1);
+        }
+        child.parentNode = this;
+        this.children.push(child);
+        return child;
+      },
+      insertBefore(newNode, refNode) {
+        if (newNode.parentNode) {
+          const i = newNode.parentNode.children.indexOf(newNode);
+          if (i >= 0) newNode.parentNode.children.splice(i, 1);
+        }
+        const idx = this.children.indexOf(refNode);
+        newNode.parentNode = this;
+        if (idx >= 0) this.children.splice(idx, 0, newNode);
+        else this.children.push(newNode);
+        return newNode;
+      },
+      querySelector(sel) {
+        return this.querySelectorAll(sel)[0] ?? null;
+      },
+      querySelectorAll(sel) {
+        const cls = sel.startsWith(".") ? sel.slice(1) : sel;
+        const hits = [];
+        const walk = (el) => {
+          for (const child of el.children) {
+            if (child.className.split(/\s+/).includes(cls)) hits.push(child);
+            walk(child);
+          }
+        };
+        walk(this);
+        return hits;
+      },
+    };
+    return node;
+  }
+
+  const fakeDoc = { createElement: (tag) => makeNode(tag, fakeDoc) };
+  const host = fakeDoc.createElement("div");
+  const wrapper = fakeDoc.createElement("div");
+  wrapper.className = "pptx-preview-wrapper";
+  wrapper.style.width = "960px";
+  wrapper.style.height = "540px";
+  wrapper.style["overflow-y"] = "auto";
+  wrapper.style.background = "#000";
+  host.appendChild(wrapper);
+
+  for (let i = 0; i < 3; i++) {
+    const slide = fakeDoc.createElement("div");
+    slide.className = `pptx-preview-slide-wrapper pptx-preview-slide-wrapper-${i}`;
+    slide.style.width = "960px";
+    slide.style.height = "540px";
+    slide.style.margin = "0 auto 10px";
+    wrapper.appendChild(slide);
+  }
+
+  const count = preparePptxSlides(host);
+  assert.equal(count, 3);
+  assert.equal(wrapper.style.getPropertyValue("height"), "");
+  assert.equal(wrapper.style.getPropertyValue("overflow-y"), "");
+  assert.equal(wrapper.style.getPropertyValue("width"), "");
+
+  const items = host.querySelectorAll(".pptx-slide-item");
+  assert.equal(items.length, 3);
+  assert.equal(items[0].dataset.baseWidth, "960");
+  assert.equal(items[0].dataset.baseHeight, "540");
+  assert.equal(items[0].querySelector(".pptx-slide-caption").textContent, "1 / 3");
+  assert.equal(items[2].querySelector(".pptx-slide-caption").textContent, "3 / 3");
+  assert.equal(items[0].querySelector(".pptx-preview-slide-wrapper").style.margin, "0");
+
+  // Guard against re-introducing pptx-preview's fixed-height inner scrollbox.
+  assert.match(PPTX_CSS, /height:\s*auto\s*!important/);
+  assert.match(PPTX_CSS, /overflow:\s*visible\s*!important/);
+  const source = readFileSync(path.join(PLUGIN_DIR, "editor/office-html.mjs"), "utf8");
+  assert.doesNotMatch(source, /init\(host,\s*\{[^}]*\bheight\s*:/);
 });

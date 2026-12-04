@@ -58,7 +58,7 @@ export const PAGE_CSS = `
   :host {
     display: block;
     color-scheme: light;
-    background: #f2f2f4;
+    background: transparent;
     color: #1c1c1e;
     font-family: -apple-system, "SF Pro Text", "Helvetica Neue", "PingFang SC",
       "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
@@ -69,7 +69,7 @@ export const PAGE_CSS = `
   }
   .office-surface {
     min-height: 100%;
-    background: #f2f2f4;
+    background: transparent;
     overflow-x: auto;
   }
   .office-page {
@@ -80,8 +80,8 @@ export const PAGE_CSS = `
     background: #ffffff;
     min-height: 100%;
   }
-  .office-meta { color: #6b6b70; font-size: 12px; margin: 0 0 16px; }
-  .office-note { color: #6b6b70; font-size: 13px; }
+  .office-meta { color: var(--op-muted, #6b6b70); font-size: 12px; margin: 0 0 16px; }
+  .office-note { color: var(--op-muted, #6b6b70); font-size: 13px; }
   table { border-collapse: collapse; }
 `;
 
@@ -106,7 +106,7 @@ export const DOCX_CSS = `
 `;
 
 export const XLSX_CSS = `
-  .office-page { max-width: none; padding: 16px; background: #f2f2f4; }
+  .office-page { max-width: none; padding: 16px; background: transparent; }
   .sheet { margin: 0 0 28px; }
   .sheet > h2 {
     font-size: 13px;
@@ -143,16 +143,44 @@ export const XLSX_CSS = `
 `;
 
 export const PPTX_CSS = `
-  .office-page { max-width: none; padding: 16px; background: #f2f2f4; }
-  .pptx-preview-wrapper { background: transparent !important; padding: 16px 0 !important; }
-  .slide {
-    margin: 0 auto 20px;
-    background: #ffffff;
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+  .office-page { max-width: none; padding: 16px; background: transparent; }
+  .pptx-preview-wrapper {
+    background: transparent !important;
+    width: 100% !important;
+    height: auto !important;
+    overflow: visible !important;
+    margin: 0 auto !important;
+    padding: 16px 16px 32px !important;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 20px;
+    box-sizing: border-box;
+  }
+  .pptx-slide-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    max-width: 100%;
+  }
+  .pptx-slide-stage {
     position: relative;
     overflow: hidden;
+    border-radius: 4px;
+    box-shadow: var(--op-slide-shadow, 0 2px 8px rgba(0, 0, 0, 0.14));
+    background: #ffffff;
   }
-  .slide-label { color: #6b6b70; font-size: 12px; margin: 0 auto 6px; max-width: 960px; }
+  .pptx-preview-slide-wrapper {
+    margin: 0 !important;
+    transform-origin: 0 0;
+  }
+  .pptx-slide-caption {
+    color: var(--op-muted, #6b6b70);
+    font-size: 11px;
+    line-height: 1.4;
+    user-select: none;
+  }
   img { max-width: 100%; }
 `;
 
@@ -291,13 +319,75 @@ function renderedAnything(host) {
   return (host.innerHTML.match(/<div[^>]*slide/gi) ?? []).length > 0;
 }
 
+/**
+ * Compute a downscale factor (`<= 1`) so a rendered slide fits the available viewport width
+ * without upscaling raster canvas charts.
+ * @param {number} baseWidth
+ * @param {number} availableWidth
+ * @returns {number}
+ */
+export function computeSlideScale(baseWidth, availableWidth) {
+  if (!Number.isFinite(baseWidth) || baseWidth <= 0) return 1;
+  if (!Number.isFinite(availableWidth) || availableWidth <= 0) return 1;
+  return Math.min(1, availableWidth / baseWidth);
+}
+
+/**
+ * Unwrap pptx-preview's fixed-size scrollbox and wrap each slide in a scalable stage + caption.
+ * @param {HTMLElement} host
+ * @returns {number} Total rendered slides
+ */
+export function preparePptxSlides(host) {
+  const wrapper = host.querySelector(".pptx-preview-wrapper");
+  if (wrapper) {
+    wrapper.style.removeProperty("width");
+    wrapper.style.removeProperty("height");
+    wrapper.style.removeProperty("overflow");
+    wrapper.style.removeProperty("overflow-y");
+    wrapper.style.removeProperty("overflow-x");
+    wrapper.style.removeProperty("background");
+  }
+  const slides = Array.from(host.querySelectorAll(".pptx-preview-slide-wrapper"));
+  const total = slides.length;
+  const doc = host.ownerDocument;
+  slides.forEach((slide, index) => {
+    const baseWidth = Number.parseFloat(slide.style.width) || 960;
+    const baseHeight = Number.parseFloat(slide.style.height) || 540;
+    const parent = slide.parentNode;
+    if (!parent || !doc) return;
+
+    const item = doc.createElement("section");
+    item.className = "pptx-slide-item";
+    item.dataset.slideIndex = String(index);
+    item.dataset.baseWidth = String(baseWidth);
+    item.dataset.baseHeight = String(baseHeight);
+
+    const stage = doc.createElement("div");
+    stage.className = "pptx-slide-stage";
+    stage.style.width = `${baseWidth}px`;
+    stage.style.height = `${baseHeight}px`;
+
+    const caption = doc.createElement("div");
+    caption.className = "pptx-slide-caption";
+    caption.textContent = `${index + 1} / ${total}`;
+
+    parent.insertBefore(item, slide);
+    slide.style.margin = "0";
+    stage.appendChild(slide);
+    item.appendChild(stage);
+    item.appendChild(caption);
+  });
+  return total;
+}
+
 /** PowerPoint (.pptx / .pptm): render into a detached DOM container (preserving canvas charts). */
 export async function renderPptxContainer(bytes) {
   const archive = await assertZipContainer(bytes);
   const { createPptxPreviewer: init, JSZip } = await import("./office.esm.mjs");
   const repaired = await dropMissingContentTypeOverrides(JSZip, bytes, archive);
   const host = detachedContainer();
-  const previewer = init(host, { width: 960, height: 540 });
+  // Omit `height` so pptx-preview renders all slides in a vertical flow instead of a 540px inner scrollbox.
+  const previewer = init(host, { width: 960 });
   const data = repaired.buffer.slice(
     repaired.byteOffset,
     repaired.byteOffset + repaired.byteLength,
@@ -305,6 +395,7 @@ export async function renderPptxContainer(bytes) {
   await previewer.preview(data);
   await inlineBlobImages(host);
   sanitizeRenderedTree(host);
+  preparePptxSlides(host);
   if (!renderedAnything(host)) {
     throw new Error("This presentation could not be read.");
   }
@@ -313,13 +404,13 @@ export async function renderPptxContainer(bytes) {
 }
 
 /**
- * Dispatch an Office bytes payload by `fileType` and return `{ kind, css, bodyHtml, container? }`.
+ * Dispatch an Office bytes payload by `fileType` and return `{ kind, css, bodyHtml, container?, slideCount? }`.
  * For `xlsx`/`xlsm`, works in both browsers and plain Node.js.
  * For `docx`/`docm` and `pptx`/`pptm`, also returns the sanitized DOM `container` so canvas elements
  * (such as PowerPoint charts) can be mounted live without losing bitmaps.
  *
  * @param {{ fileType: unknown, bytes: ArrayBuffer | Uint8Array, parseXml?: (text: string) => any }} input
- * @returns {Promise<{ kind: 'docx' | 'xlsx' | 'pptx', css: string, bodyHtml: string, container?: HTMLElement }>}
+ * @returns {Promise<{ kind: 'docx' | 'xlsx' | 'pptx', css: string, bodyHtml: string, container?: HTMLElement, slideCount?: number }>}
  */
 export async function renderOfficeDocument(input) {
   const kind = normalizeFileType(input?.fileType);
@@ -355,10 +446,12 @@ export async function renderOfficeDocument(input) {
   }
 
   const container = await renderPptxContainer(bytes);
+  const slideCount = container.querySelectorAll(".pptx-slide-item").length;
   return {
     kind,
     css: `${PAGE_CSS}\n${PPTX_CSS}`,
     bodyHtml: container.innerHTML,
     container,
+    slideCount,
   };
 }

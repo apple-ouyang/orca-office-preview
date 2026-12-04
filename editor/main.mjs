@@ -1,4 +1,4 @@
-import { normalizeFileType, renderOfficeDocument } from "./office-html.mjs";
+import { computeSlideScale, normalizeFileType, renderOfficeDocument } from "./office-html.mjs";
 
 // Pre-warm the OOXML renderer bundle immediately so first document paint avoids bundle parse latency.
 const rendererBundleReady = import("./office.esm.mjs").catch(() => null);
@@ -43,13 +43,58 @@ function setStatus(kind, text) {
   viewportEl.hidden = kind !== "ready";
 }
 
-function updateMeta(fileType, byteLength) {
+function formatSlideCount(slideCount) {
+  if (!Number.isInteger(slideCount) || slideCount <= 0) return "";
+  return copy(
+    slideCount === 1 ? "1 slide" : `${slideCount} slides`,
+    `${slideCount} 页`,
+  );
+}
+
+function updateMeta(fileType, byteLength, slideCount = 0) {
   const cleaned =
     typeof fileType === "string" && fileType.trim()
       ? fileType.trim().replace(/^\.+/, "").toUpperCase()
       : "OFFICE";
   badgeEl.textContent = cleaned;
-  sizeEl.textContent = typeof byteLength === "number" ? formatBytes(byteLength) : "";
+  const parts = [];
+  if (typeof byteLength === "number") {
+    const formattedBytes = formatBytes(byteLength);
+    if (formattedBytes) parts.push(formattedBytes);
+  }
+  const formattedSlides = formatSlideCount(slideCount);
+  if (formattedSlides) parts.push(formattedSlides);
+  sizeEl.textContent = parts.join(" · ");
+}
+
+function fitSlidesToViewport() {
+  const items = shadowRoot.querySelectorAll(".pptx-slide-item");
+  if (items.length === 0) return;
+  const viewportWidth = viewportEl.clientWidth;
+  if (!viewportWidth) return;
+  const availableWidth = Math.max(120, viewportWidth - 32);
+
+  for (const item of items) {
+    const baseWidth = Number(item.dataset.baseWidth) || 960;
+    const baseHeight = Number(item.dataset.baseHeight) || 540;
+    const scale = computeSlideScale(baseWidth, availableWidth);
+    const stage = item.querySelector(".pptx-slide-stage");
+    const slide = item.querySelector(".pptx-preview-slide-wrapper");
+    if (stage) {
+      stage.style.width = `${Math.round(baseWidth * scale)}px`;
+      stage.style.height = `${Math.round(baseHeight * scale)}px`;
+    }
+    if (slide) {
+      slide.style.transform = scale < 1 ? `scale(${scale})` : "";
+    }
+  }
+}
+
+if (typeof ResizeObserver === "function") {
+  const resizeObserver = new ResizeObserver(() => {
+    fitSlidesToViewport();
+  });
+  resizeObserver.observe(viewportEl);
 }
 
 function mountResult(result) {
@@ -113,7 +158,12 @@ async function handleDocument(doc) {
     clearTimeout(loadingTimer);
     if (seq !== renderSeq) return;
     mountResult(result);
+    updateMeta(doc.fileType, content.bytes.byteLength, result.slideCount || 0);
     setStatus("ready", "");
+    viewportEl.scrollTop = 0;
+    viewportEl.scrollLeft = 0;
+    fitSlidesToViewport();
+    requestAnimationFrame(() => fitSlidesToViewport());
   } catch (error) {
     clearTimeout(loadingTimer);
     if (seq !== renderSeq) return;
