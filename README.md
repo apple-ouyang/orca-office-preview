@@ -12,7 +12,7 @@ Read-only offline preview for Microsoft Office Open XML files inside Orca editor
 
 - Runs with `execution: "sandboxed-ui"` and `frame: "isolated"` (no Node worker, no shell access, no network access).
 - Sanitizes rendered HTML trees (strips `<script>`, `<iframe>`, `<object>`, `<embed>`, `<form>`, `on*` event handlers, and `javascript:` URLs) before mounting into a Shadow DOM root.
-- Automatically follows Orca's UI locale (`en` / `zh-CN`) for toolbar and status copy.
+- Automatically follows Orca's UI locale (`en` / `zh-CN` / `ko`) for toolbar and status copy.
 
 ## Installation
 
